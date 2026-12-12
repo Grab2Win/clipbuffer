@@ -45,7 +45,7 @@ Default hotkey `Ctrl+Shift+C`. Config is created at `%APPDATA%\ClipBuffer\config
 | output_dir | Videos\Clips | where clips go |
 | codec / fps / bitrate_kbps | h264 / 60 / 20000 | video encode |
 | max_height | 0 | cap output height (0 = native) |
-| capture_backend | duplication | `duplication` = Desktop Duplication: no yellow border on Windows 10, but popups/overlays on top of the app and windows covering it are recorded; falls back to `wgc` if it cannot start. `wgc` = Windows Graphics Capture: records only the app window (no popups), but Windows 10 draws a yellow border while recording. Also selectable in Settings |
+| capture_backend | `duplication` on Windows 10, `wgc` on Windows 11 (the setting marks the recommended one) | `duplication` = Desktop Duplication: no yellow border on Windows 10, but popups/overlays on top of the app and windows covering it are recorded; falls back to `wgc` if it cannot start. `wgc` = Windows Graphics Capture: records only the app window (no popups), but Windows 10 draws a yellow border while recording. Also selectable in Settings |
 | capture_cursor | false | draw the mouse cursor in clips |
 | notify_on_save | true | show a silent "Clip saved" notification (errors are always shown) |
 | hotkey | ctrl+shift+C | save hotkey |

@@ -60,6 +60,34 @@ pub struct Audio {
     pub bitrate_kbps: u32,
 }
 
+#[repr(C)]
+struct OsVersionInfo {
+    size: u32,
+    major: u32,
+    minor: u32,
+    build: u32,
+    platform: u32,
+    csd: [u16; 128],
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+}
+
+/// Windows build number (19045 on Windows 10 22H2, 22000+ on Windows 11).
+fn windows_build() -> u32 {
+    let mut v = OsVersionInfo { size: std::mem::size_of::<OsVersionInfo>() as u32, major: 0, minor: 0, build: 0, platform: 0, csd: [0; 128] };
+    unsafe { RtlGetVersion(&mut v) };
+    v.build
+}
+
+/// Windows 11 can capture a window without the border, so window capture is the better fit there;
+/// Windows 10 always draws the border, so Desktop Duplication is.
+pub fn recommended_backend() -> &'static str {
+    if windows_build() >= 22000 { "wgc" } else { "duplication" }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -70,7 +98,7 @@ impl Default for Config {
             bitrate_kbps: 20_000,
             max_height: 0,
             capture_cursor: false,
-            capture_backend: "duplication".into(),
+            capture_backend: recommended_backend().into(),
             notify_on_save: true,
             hotkey: "ctrl+shift+C".into(),
             target: Target::default(),

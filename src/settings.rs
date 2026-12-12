@@ -29,13 +29,13 @@ const ABR: [u32; 4] = [96, 128, 160, 192];
 const BACKENDS: [(&str, &str, &str); 2] = [
     (
         "duplication",
-        "No border (Desktop Duplication)",
+        "Duplication",
         "No yellow border on Windows 10, same low CPU/GPU use.\r\nRecords the app's area of the screen, so popups, notifications and overlays that appear on top of it are recorded too, and a window covering the app is recorded instead. Focus Assist avoids most popups.\r\nFalls back to window capture if it can't start.",
     ),
     (
         "wgc",
-        "Window only (Graphics Capture)",
-        "Records only the app's own window: popups, notifications and windows covering it never appear in clips.\r\nWindows 10 draws a yellow border around the captured window while recording; it can't be turned off.",
+        "Graphics Capture",
+        "Records only the app's own window: popups, notifications and windows covering it never appear in clips.\r\nWindows 10 draws a yellow border around the captured window while recording and it can't be turned off; Windows 11 has no border.",
     ),
 ];
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -363,7 +363,14 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
                 b.group("Capture method", 326, 184);
                 b.label("Method", lx, 348, 170);
                 let bsel = BACKENDS.iter().position(|(v, _, _)| v.eq_ignore_ascii_case(&cfg.capture_backend)).unwrap_or(0);
-                let backend = b.combo(&BACKENDS.map(|(_, n, _)| n.to_string()), bsel, cx, 348, 264);
+                let rec = crate::config::recommended_backend();
+        let backend = b.combo(
+            &BACKENDS.map(|(v, n, _)| if v == rec { format!("{n} (recommended)") } else { n.to_string() }),
+            bsel,
+            cx,
+            348,
+            264,
+        );
                 let backend_desc = b.add(w!("STATIC"), BACKENDS[bsel].2, 0, 0, lx, 378, 440, 124, 0);
 
                 b.group("Video", 516, 184);

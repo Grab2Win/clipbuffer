@@ -79,7 +79,7 @@ when a game switches between windowed and fullscreen; sources are letterboxed in
 
 ## Capture backends
 
-Selected by `capture_backend` (default `duplication`). `Session::start` tries Duplication first and falls
+Selected by `capture_backend`. The default and the "(recommended)" tag in Settings come from the Windows build (`config::recommended_backend`, one `RtlGetVersion` call outside the capture path): `duplication` below build 22000 (Windows 10 always draws the WGC border), `wgc` on Windows 11. `Session::start` tries Duplication first and falls
 back to WGC if it fails to start (`start()` waits up to 5 s for init).
 
 ### Windows.Graphics.Capture (`wgc`)
