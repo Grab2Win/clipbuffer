@@ -63,3 +63,7 @@ Default hotkey `Ctrl+Shift+C`. Config is created at `%APPDATA%\ClipBuffer\config
 ## Known limitations
 Exclusive-fullscreen games may not be capturable (use borderless); per-app audio isolation and HEVC are untested.
 With `capture_backend = "wgc"`, Windows 10 draws a yellow border around the captured window (the "no border" request only works on Windows 11). The default Desktop Duplication backend has no border but records whatever is on screen over the app (turn on Focus Assist to avoid notification popups).
+
+## Technical documentation
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the capture, encoding, audio and saving pipeline works and why it is designed this way.
