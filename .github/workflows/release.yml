@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          $dir = "ClipBuffer-${{ github.ref_name }}-windows-x64"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target\release\clipbuffer.exe, assets\install.ps1, README.md, LICENSE $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ClipBuffer-*.zip
+          generate_release_notes: true
