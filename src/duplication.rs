@@ -163,7 +163,12 @@ unsafe fn run(
 
         let mut freq = 0i64;
         let _ = QueryPerformanceFrequency(&mut freq);
-        let mut work: Option<Work> = None;
+        // `base` holds the latest desktop image; `out` is base plus the cursor. Output frames are emitted on a
+        // fixed timer from these, not when the display happens to present, so spacing stays perfectly even.
+        let mut base: Option<Work> = None;
+        let mut out: Option<Work> = None;
+        let dur = state.lock().unwrap().0.frame_dur();
+        let mut tick = 0i64;
         let mut shape_buf: Vec<u8> = Vec::new();
         let mut last_try = std::time::Instant::now() - Duration::from_secs(1);
 
@@ -185,21 +190,24 @@ unsafe fn run(
 
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
             let mut res: Option<IDXGIResource> = None;
-            if let Err(e) = dup.dup.AcquireNextFrame(100, &mut info, &mut res) {
-                if e.code() == DXGI_ERROR_WAIT_TIMEOUT {
+            let wait_ms = if base.is_some() && tick != 0 { ((tick - qpc_100ns()) / 10_000).clamp(1, 100) as u32 } else { 100 };
+            let acquired = match dup.dup.AcquireNextFrame(wait_ms, &mut info, &mut res) {
+                Ok(()) => true,
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => false,
+                Err(_) => {
+                    // Access is lost on display mode changes, the lock screen, UAC and the like: reconnect.
+                    while !stop.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(250));
+                        if let Ok(d) = open(dev, target_monitor(source)) {
+                            dup = d;
+                            break;
+                        }
+                    }
                     continue;
                 }
-                // Access is lost on display mode changes, the lock screen, UAC and the like: reconnect.
-                while !stop.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(250));
-                    if let Ok(d) = open(dev, target_monitor(source)) {
-                        dup = d;
-                        break;
-                    }
-                }
-                continue;
-            }
+            };
 
+            if acquired {
             if let Some(c) = cursor.as_mut() {
                 if info.LastMouseUpdateTime != 0 {
                     c.set_position(info.PointerPosition.Position, info.PointerPosition.Visible.as_bool());
@@ -225,35 +233,50 @@ unsafe fn run(
                 }
             }
 
-            // LastPresentTime is zero when only the pointer changed; that still matters if we draw the cursor.
-            let image_changed = info.LastPresentTime != 0;
-            if (image_changed || cursor.is_some()) && res.is_some() {
-                let pts = if image_changed && freq > 0 { (info.LastPresentTime as i128 * 10_000_000 / freq as i128) as i64 } else { qpc_100ns() };
-                let mut g = state.lock().unwrap();
-                let st = &mut g.0;
-                if st.due(pts) {
-                    if let Some(r) = crop(source, dup.desk) {
+                if info.LastPresentTime != 0 {
+                    if let (Some(r), Some(res)) = (crop(source, dup.desk), res.as_ref()) {
                         let (cw, ch) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
-                        if work.as_ref().is_none_or(|w| w.w != cw || w.h != ch) {
-                            work = make_work(dev, cw, ch).ok();
+                        if base.as_ref().is_none_or(|w| w.w != cw || w.h != ch) {
+                            base = make_work(dev, cw, ch).ok();
+                            out = if cursor.is_some() { make_work(dev, cw, ch).ok() } else { None };
                         }
-                        if let (Some(w), Some(res)) = (work.as_ref(), res.as_ref()) {
-                            if let Ok(src) = res.cast::<ID3D11Texture2D>() {
-                                let (ox, oy) = (r.left - dup.desk.left, r.top - dup.desk.top);
-                                let bx = D3D11_BOX { left: ox as u32, top: oy as u32, front: 0, right: (ox + cw as i32) as u32, bottom: (oy + ch as i32) as u32, back: 1 };
-                                ctx.CopySubresourceRegion(&w.tex, 0, 0, 0, 0, &src, 0, Some(&bx));
-                                if let Some(c) = cursor.as_ref() {
-                                    c.draw(ctx, &w.rtv, cw, ch, r.left - dup.desk.left, r.top - dup.desk.top);
-                                }
-                                if st.push(&w.tex, cw, ch, pts) {
-                                    frames.fetch_add(1, Ordering::Relaxed);
-                                }
-                            }
+                        if let (Some(w), Ok(src)) = (base.as_ref(), res.cast::<ID3D11Texture2D>()) {
+                            let (ox, oy) = (r.left - dup.desk.left, r.top - dup.desk.top);
+                            let bx = D3D11_BOX { left: ox as u32, top: oy as u32, front: 0, right: (ox + cw as i32) as u32, bottom: (oy + ch as i32) as u32, back: 1 };
+                            ctx.CopySubresourceRegion(&w.tex, 0, 0, 0, 0, &src, 0, Some(&bx));
                         }
                     }
                 }
+                let _ = dup.dup.ReleaseFrame();
             }
-            let _ = dup.dup.ReleaseFrame();
+
+            if let Some(b) = base.as_ref() {
+                let mut now = qpc_100ns();
+                if tick == 0 || now - tick > dur * 4 {
+                    tick = now;
+                }
+                let mut n = 0;
+                while now >= tick && n < 3 {
+                    let pushed = {
+                        let mut g = state.lock().unwrap();
+                        let st = &mut g.0;
+                        match (cursor.as_ref(), out.as_ref(), crop(source, dup.desk)) {
+                            (Some(c), Some(o), Some(r)) => {
+                                ctx.CopyResource(&o.tex, &b.tex);
+                                c.draw(ctx, &o.rtv, o.w, o.h, r.left - dup.desk.left, r.top - dup.desk.top);
+                                st.push(&o.tex, o.w, o.h, tick)
+                            }
+                            _ => st.push(&b.tex, b.w, b.h, tick),
+                        }
+                    };
+                    if pushed {
+                        frames.fetch_add(1, Ordering::Relaxed);
+                    }
+                    tick += dur;
+                    n += 1;
+                    now = qpc_100ns();
+                }
+            }
         }
     }
 }

@@ -37,6 +37,10 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn frame_dur(&self) -> i64 {
+        self.frame_dur
+    }
+
     /// Whether a frame captured at `pts` is the next one the output schedule wants.
     pub(crate) fn due(&self, pts: i64) -> bool {
         pts >= self.next_due - self.frame_dur / 2
