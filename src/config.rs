@@ -17,6 +17,10 @@ pub struct Config {
     pub max_height: u32,
     /// Draw the mouse cursor in clips.
     pub capture_cursor: bool,
+    /// How the screen is captured: "duplication" (Desktop Duplication: no capture border on Windows 10,
+    /// records the whole monitor cropped to the app) or "wgc" (Windows Graphics Capture: records only the
+    /// app's window, but Windows 10 draws a yellow border around it). Duplication falls back to wgc if it can't start.
+    pub capture_backend: String,
     /// Show a (silent) "Clip saved" notification after each clip. Errors are always shown.
     pub notify_on_save: bool,
     /// Hotkey: modifiers like "ctrl+alt" plus a key like "F9".
@@ -66,6 +70,7 @@ impl Default for Config {
             bitrate_kbps: 20_000,
             max_height: 0,
             capture_cursor: false,
+            capture_backend: "duplication".into(),
             notify_on_save: true,
             hotkey: "ctrl+shift+C".into(),
             target: Target::default(),

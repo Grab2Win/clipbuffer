@@ -26,6 +26,18 @@ const FPS: [u32; 4] = [24, 30, 60, 120];
 const HEIGHTS: [(u32, &str); 5] = [(0, "Native (no scaling)"), (1440, "1440p"), (1080, "1080p"), (720, "720p"), (480, "480p")];
 const CODECS: [(&str, &str); 2] = [("h264", "H.264 (most compatible)"), ("hevc", "HEVC (smaller files)")];
 const ABR: [u32; 4] = [96, 128, 160, 192];
+const BACKENDS: [(&str, &str, &str); 2] = [
+    (
+        "duplication",
+        "No border (Desktop Duplication)",
+        "No yellow border on Windows 10, same low CPU/GPU use.\r\nRecords the app's area of the screen, so popups, notifications and overlays that appear on top of it are recorded too, and a window covering the app is recorded instead. Focus Assist avoids most popups.\r\nFalls back to window capture if it can't start.",
+    ),
+    (
+        "wgc",
+        "Window only (Windows Graphics Capture)",
+        "Records only the app's own window: popups, notifications and windows covering it never appear in clips.\r\nWindows 10 draws a yellow border around the captured window while recording; it can't be turned off.",
+    ),
+];
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
 #[derive(Clone, Copy)]
@@ -41,6 +53,8 @@ struct Ui {
     monitor: HWND,
     cursor: HWND,
     notify: HWND,
+    backend: HWND,
+    backend_desc: HWND,
     fps: HWND,
     mbps: HWND,
     height: HWND,
@@ -296,7 +310,7 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
         });
 
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let (cw, ch) = (480, 746);
+        let (cw, ch) = (480, 936);
         let mut r = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let _ = AdjustWindowRect(&mut r, style, false);
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
@@ -346,38 +360,44 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
                 let monitor = b.combo(&names, msel, cx, 292, 260);
                 MONITOR_VALUES.with(|m| *m.borrow_mut() = values);
 
-                b.group("Video", 326, 184);
-                b.label("Frame rate", lx, 348, 170);
-                let fps = b.combo(&FPS.map(|f| format!("{f} fps")), nearest(&FPS, cfg.fps as i64), cx, 348, 140);
-                b.label("Quality (video Mbps)", lx, 378, 170);
-                let mbps = b.edit(&(cfg.bitrate_kbps / 1000).max(1).to_string(), cx, 378, 70, true);
-                b.label("higher = sharper, bigger files", 280, 378, 180);
-                b.label("Max resolution", lx, 408, 170);
+                b.group("Capture method", 326, 184);
+                b.label("Method", lx, 348, 170);
+                let bsel = BACKENDS.iter().position(|(v, _, _)| v.eq_ignore_ascii_case(&cfg.capture_backend)).unwrap_or(0);
+                let backend = b.combo(&BACKENDS.map(|(_, n, _)| n.to_string()), bsel, cx, 348, 260);
+                let backend_desc = b.add(w!("STATIC"), BACKENDS[bsel].2, 0, 0, lx, 378, 440, 124, 0);
+
+                b.group("Video", 516, 184);
+                b.label("Frame rate", lx, 538, 170);
+                let fps = b.combo(&FPS.map(|f| format!("{f} fps")), nearest(&FPS, cfg.fps as i64), cx, 538, 140);
+                b.label("Quality (video Mbps)", lx, 568, 170);
+                let mbps = b.edit(&(cfg.bitrate_kbps / 1000).max(1).to_string(), cx, 568, 70, true);
+                b.label("higher = sharper, bigger files", 280, 568, 180);
+                b.label("Max resolution", lx, 598, 170);
         let hsel = HEIGHTS.iter().position(|(h, _)| *h == cfg.max_height).unwrap_or(0);
-                let height = b.combo(&HEIGHTS.map(|(_, n)| n.to_string()), hsel, cx, 408, 200);
-                b.label("Video codec", lx, 438, 170);
+                let height = b.combo(&HEIGHTS.map(|(_, n)| n.to_string()), hsel, cx, 598, 200);
+                b.label("Video codec", lx, 628, 170);
         let csel = CODECS.iter().position(|(c, _)| c.eq_ignore_ascii_case(&cfg.codec)).unwrap_or(0);
-                let codec = b.combo(&CODECS.map(|(_, n)| n.to_string()), csel, cx, 438, 200);
-                let cursor = b.check("Show the mouse cursor in clips", cfg.capture_cursor, lx, 470, 440);
+                let codec = b.combo(&CODECS.map(|(_, n)| n.to_string()), csel, cx, 628, 200);
+                let cursor = b.check("Show the mouse cursor in clips", cfg.capture_cursor, lx, 660, 440);
 
-                b.group("Audio", 520, 120);
-                let sys = b.check("Game / system audio", cfg.audio.system, lx, 542, 170);
-                b.label("Volume %", 330, 540, 70);
-                let sys_vol = b.edit(&((cfg.audio.system_gain * 100.0).round() as u32).to_string(), 405, 540, 55, true);
-                let mic = b.check("Microphone", cfg.audio.microphone, lx, 572, 170);
-                b.label("Volume %", 330, 570, 70);
-                let mic_vol = b.edit(&((cfg.audio.microphone_gain * 100.0).round() as u32).to_string(), 405, 570, 55, true);
-                b.label("Audio quality (kbps)", lx, 602, 170);
-                let abr = b.combo(&ABR.map(|a| a.to_string()), nearest(&ABR, cfg.audio.bitrate_kbps as i64), cx, 602, 100);
+                b.group("Audio", 710, 120);
+                let sys = b.check("Game / system audio", cfg.audio.system, lx, 732, 170);
+                b.label("Volume %", 330, 730, 70);
+                let sys_vol = b.edit(&((cfg.audio.system_gain * 100.0).round() as u32).to_string(), 405, 730, 55, true);
+                let mic = b.check("Microphone", cfg.audio.microphone, lx, 762, 170);
+                b.label("Volume %", 330, 760, 70);
+                let mic_vol = b.edit(&((cfg.audio.microphone_gain * 100.0).round() as u32).to_string(), 405, 760, 55, true);
+                b.label("Audio quality (kbps)", lx, 792, 170);
+                let abr = b.combo(&ABR.map(|a| a.to_string()), nearest(&ABR, cfg.audio.bitrate_kbps as i64), cx, 792, 100);
 
-                let autostart = b.check("Start ClipBuffer when I sign in to Windows", autostart_enabled(), lx, 650, 440);
-                let notify = b.check("Show a notification when a clip is saved", cfg.notify_on_save, lx, 674, 440);
+                let autostart = b.check("Start ClipBuffer when I sign in to Windows", autostart_enabled(), lx, 840, 440);
+                let notify = b.check("Show a notification when a clip is saved", cfg.notify_on_save, lx, 864, 440);
 
-                b.add(w!("BUTTON"), "Save", WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 0, 292, 706, 85, 28, IDOK);
-                b.add(w!("BUTTON"), "Cancel", WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 0, 385, 706, 85, 28, IDCANCEL);
+                b.add(w!("BUTTON"), "Save", WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 0, 292, 896, 85, 28, IDOK);
+                b.add(w!("BUTTON"), "Cancel", WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 0, 385, 896, 85, 28, IDCANCEL);
 
         UI.with(|u| {
-                    *u.borrow_mut() = Some(Ui { win, hotkey: hk, secs, folder, max_gb, apps, fg, desktop, monitor, cursor, notify, fps, mbps, height, codec, sys, sys_vol, mic, mic_vol, abr, autostart });
+                    *u.borrow_mut() = Some(Ui { win, hotkey: hk, secs, folder, max_gb, apps, fg, desktop, monitor, cursor, notify, backend, backend_desc, fps, mbps, height, codec, sys, sys_vol, mic, mic_vol, abr, autostart });
         });
         let _ = ShowWindow(win, SW_SHOW);
         let _ = SetForegroundWindow(win);
@@ -434,6 +454,7 @@ unsafe fn collect(ui: &Ui) -> Result<Config> {
         if let Some(m) = MONITOR_VALUES.with(|v| v.borrow().get(selected(ui.monitor)).cloned()) {
             cfg.target.monitor = m;
         }
+        cfg.capture_backend = BACKENDS[selected(ui.backend).min(BACKENDS.len() - 1)].0.to_string();
         cfg.capture_cursor = checked(ui.cursor);
         cfg.notify_on_save = checked(ui.notify);
         if cfg.target.processes.is_empty() && !cfg.target.fallback_foreground && !cfg.target.desktop_fallback {
@@ -547,6 +568,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             let _ = DestroyWindow(hwnd);
                         }
                         ID_BROWSE => browse(&ui),
+                        _ if (wparam.0 >> 16) as u32 == CBN_SELCHANGE && HWND(lparam.0 as _) == ui.backend => {
+                            let d = wide(BACKENDS[selected(ui.backend).min(BACKENDS.len() - 1)].2);
+                            let _ = SetWindowTextW(ui.backend_desc, PCWSTR(d.as_ptr()));
+                        }
                         _ => {}
                     }
                 }

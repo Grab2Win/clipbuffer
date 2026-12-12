@@ -4,6 +4,8 @@ mod app;
 mod audio;
 mod capture;
 mod config;
+mod cursor;
+mod duplication;
 mod encoder;
 mod hotkey;
 mod mux;

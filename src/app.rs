@@ -277,7 +277,7 @@ fn poll(app: &mut App) {
     let source = if w.monitor { Source::Monitor(w.hwnd) } else { Source::Window(w.hwnd) };
     match Session::start(&app.gpu, source, canvas, &app.cfg, app.ring.clone()) {
         Ok(s) => {
-            log(&format!("capturing {} ({}x{}) with {}", w.exe, s.size.0, s.size.1, s.encoder.encoder_name));
+            log(&format!("capturing {} ({}x{}) with {} via {}", w.exe, s.size.0, s.size.1, s.encoder.encoder_name, s.backend_name));
             app.label = w.exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
             app.session = Some(s);
             app.target = Some(w);
