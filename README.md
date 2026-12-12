@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File assets\install.ps1
 `install.ps1` copies the exe to `%LOCALAPPDATA%\Programs\ClipBuffer`, creates Start Menu and Desktop shortcuts and starts it.
 Right-click a shortcut > Pin to taskbar (Windows 10 doesn't allow scripts to pin). Launching it again while it's
 running opens Settings. The tray/app icon comes from `assets\avatar.png` (regenerate `clipbuffer.ico` with `assets\make-icon.ps1`).
-Default hotkey `Ctrl+Alt+F9`. Config is created at `%APPDATA%\ClipBuffer\config.toml`
+Default hotkey `Ctrl+Shift+C`. Config is created at `%APPDATA%\ClipBuffer\config.toml`
 (use "Reload" in the tray menu after editing); log at `%APPDATA%\ClipBuffer\log.txt`.
 
 ## Config
@@ -33,8 +33,8 @@ Default hotkey `Ctrl+Alt+F9`. Config is created at `%APPDATA%\ClipBuffer\config.
 | output_dir | Videos\Clips | where clips go |
 | codec / fps / bitrate_kbps | h264 / 60 / 20000 | video encode |
 | max_height | 0 | cap output height (0 = native) |
-| capture_cursor | true | draw the mouse cursor in clips |
-| hotkey | ctrl+alt+F9 | save hotkey |
+| capture_cursor | false | draw the mouse cursor in clips |
+| hotkey | ctrl+shift+C | save hotkey |
 | max_folder_gb | | oldest clips deleted beyond this |
 | target.processes | ["Dolphin.exe"] | apps to record |
 | target.fallback_foreground | true | otherwise record the foreground fullscreen/borderless app |
