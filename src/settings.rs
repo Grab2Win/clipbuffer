@@ -7,10 +7,10 @@ use anyhow::{Context, Result, bail};
 use std::cell::RefCell;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
-use windows::Win32::UI::Controls::{ICC_HOTKEY_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, GetKeyState, SetFocus};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
@@ -18,8 +18,9 @@ use windows::core::{PCWSTR, w};
 const ID_BROWSE: usize = 2001;
 const IDOK: usize = 1;
 const IDCANCEL: usize = 2;
-const HKM_SETHOTKEY: u32 = WM_USER + 1;
-const HKM_GETHOTKEY: u32 = WM_USER + 2;
+const WM_PICKED: u32 = WM_APP + 10;
+const WM_GETDLGCODE: u32 = 0x0087;
+const DLGC_WANTALLKEYS: isize = 0x0004;
 
 const FPS: [u32; 4] = [24, 30, 60, 120];
 const HEIGHTS: [(u32, &str); 5] = [(0, "Native (no scaling)"), (1440, "1440p"), (1080, "1080p"), (720, "720p"), (480, "480p")];
@@ -52,6 +53,130 @@ struct Ui {
 thread_local! {
     static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
     static FONT: RefCell<HFONT> = const { RefCell::new(HFONT(std::ptr::null_mut())) };
+    static HOTKEY_SPEC: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+thread_local! {
+    static HOOK: std::cell::Cell<HHOOK> = const { std::cell::Cell::new(HHOOK(std::ptr::null_mut())) };
+    static HOOK_TARGET: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static HOOK_MODS: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// While the hotkey box is focused, a low-level hook sees keys before other apps' global hotkeys can swallow them.
+unsafe fn install_hook(target: HWND) {
+    unsafe {
+        remove_hook();
+        HOOK_TARGET.with(|t| t.set(target.0 as isize));
+        HOOK_MODS.with(|m| m.set(0));
+        let hinst = GetModuleHandleW(None).unwrap_or_default();
+        if let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_proc), Some(hinst.into()), 0) {
+            HOOK.with(|c| c.set(h));
+        }
+    }
+}
+
+unsafe fn remove_hook() {
+    unsafe {
+        let h = HOOK.with(|c| c.replace(HHOOK(std::ptr::null_mut())));
+        if !h.0.is_null() {
+            let _ = UnhookWindowsHookEx(h);
+        }
+    }
+}
+
+unsafe extern "system" fn ll_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe {
+        let msg = wparam.0 as u32;
+        let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+        if code >= 0 && (is_down || is_up) {
+            let vk = (*(lparam.0 as *const KBDLLHOOKSTRUCT)).vkCode as u16;
+            let target = HWND(HOOK_TARGET.with(|t| t.get()) as _);
+            // Bits: 1 = ctrl, 2 = alt, 4 = shift.
+            let bit = match vk {
+                0x11 | 0xA2 | 0xA3 => 1u8,
+                0x12 | 0xA4 | 0xA5 => 2,
+                0x10 | 0xA0 | 0xA1 => 4,
+                _ => 0,
+            };
+            if bit != 0 {
+                HOOK_MODS.with(|m| m.set(if is_down { m.get() | bit } else { m.get() & !bit }));
+            } else if is_down {
+                let mods = HOOK_MODS.with(|m| m.get());
+                let (ctrl, alt, shift) = (mods & 1 != 0, mods & 2 != 0, mods & 4 != 0);
+                let nav = matches!(vk, 0x09 | 0x0D | 0x1B) && !ctrl && !alt && !shift;
+                if !nav && vk != 0x5B && vk != 0x5C && GetFocus() == target {
+                    show_hotkey(target, &hotkey::format(ctrl, alt, shift, false, vk));
+                    return LRESULT(1);
+                }
+            }
+        }
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+}
+
+fn pretty(spec: &str) -> String {
+    spec.split('+')
+        .map(|p| {
+            let p = p.trim();
+            let mut c = p.chars();
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn show_hotkey(h: HWND, spec: &str) {
+    HOTKEY_SPEC.with(|s| *s.borrow_mut() = spec.to_string());
+    let t = wide(&if spec.is_empty() { "Click here, then press keys".to_string() } else { pretty(spec) });
+    unsafe {
+        let _ = SetWindowTextW(h, PCWSTR(t.as_ptr()));
+    }
+}
+
+/// Captures the next key combination while focused (the stock hotkey control rejects many combos).
+unsafe extern "system" fn hotkey_proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    unsafe {
+        let down = |vk: u16| GetKeyState(vk as i32) < 0;
+        let (ctrl, alt, shift) = (down(0x11), down(0x12), down(0x10));
+        match msg {
+            WM_SETFOCUS => {
+                install_hook(h);
+                return DefSubclassProc(h, msg, wparam, lparam);
+            }
+            WM_KILLFOCUS | WM_NCDESTROY => {
+                remove_hook();
+                return DefSubclassProc(h, msg, wparam, lparam);
+            }
+            _ => {}
+        }
+        match msg {
+            WM_GETDLGCODE => {
+                // Plain Tab/Enter/Esc keep their normal dialog behaviour.
+                if lparam.0 != 0 {
+                    let m = &*(lparam.0 as *const MSG);
+                    if matches!(m.wParam.0 as u16, 0x09 | 0x0D | 0x1B) && !ctrl && !alt && !shift {
+                        return LRESULT(0);
+                    }
+                }
+                LRESULT(DLGC_WANTALLKEYS)
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
+                let vk = wparam.0 as u16;
+                let modifier = matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5);
+                if !modifier {
+                    show_hotkey(h, &hotkey::format(ctrl, alt, shift, false, vk));
+                }
+                LRESULT(0)
+            }
+            WM_CHAR | WM_SYSCHAR | WM_KEYUP | WM_SYSKEYUP => LRESULT(0),
+            WM_LBUTTONDOWN => {
+                let _ = SetFocus(Some(h));
+                LRESULT(0)
+            }
+            _ => DefSubclassProc(h, msg, wparam, lparam),
+        }
+    }
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -145,7 +270,7 @@ fn nearest<T: Copy + Into<i64>>(list: &[T], v: i64) -> usize {
 
 unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
     unsafe {
-        let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_HOTKEY_CLASS });
+        let _ = ();
         let hinst = GetModuleHandleW(None)?;
         let class = w!("ClipBufferSettings");
         let wc = WNDCLASSW {
@@ -181,14 +306,9 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
 
         b.group("Clipping", 6, 150);
         b.label("Save hotkey", lx, 28, 170);
-        let hk = b.add(w!("msctls_hotkey32"), "", WS_TABSTOP.0, WS_EX_CLIENTEDGE.0, cx, 28, 200, 23, 0);
-        if let Ok((m, vk)) = hotkey::parse(&cfg.hotkey) {
-            let mut hm = 0u16;
-            if m.0 & MOD_SHIFT_BIT != 0 { hm |= 1; }
-            if m.0 & MOD_CONTROL_BIT != 0 { hm |= 2; }
-            if m.0 & MOD_ALT_BIT != 0 { hm |= 4; }
-            SendMessageW(hk, HKM_SETHOTKEY, Some(WPARAM(((hm << 8) | (vk & 0xff)) as usize)), Some(LPARAM(0)));
-        }
+        let hk = b.add(w!("EDIT"), "", WS_TABSTOP.0 | ES_READONLY as u32 | ES_CENTER as u32, WS_EX_CLIENTEDGE.0, cx, 28, 200, 23, 0);
+        let _ = SetWindowSubclass(hk, Some(hotkey_proc), 1, 0);
+        show_hotkey(hk, &cfg.hotkey);
         b.label("Clip length (seconds)", lx, 58, 170);
         let secs = b.edit(&cfg.clip_seconds.to_string(), cx, 58, 70, true);
         b.label("Save clips to", lx, 88, 170);
@@ -242,11 +362,6 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
     }
 }
 
-// RegisterHotKey modifier bits (MOD_ALT=1, MOD_CONTROL=2, MOD_SHIFT=4).
-const MOD_ALT_BIT: u32 = 1;
-const MOD_CONTROL_BIT: u32 = 2;
-const MOD_SHIFT_BIT: u32 = 4;
-
 unsafe fn text(h: HWND) -> String {
     unsafe {
         let mut buf = [0u16; 1024];
@@ -274,12 +389,12 @@ fn num(s: &str, name: &str, lo: u32, hi: u32) -> Result<u32> {
 unsafe fn collect(ui: &Ui) -> Result<Config> {
     unsafe {
         let mut cfg = app::current_config().unwrap_or_default();
-        let hk = SendMessageW(ui.hotkey, HKM_GETHOTKEY, Some(WPARAM(0)), Some(LPARAM(0))).0 as u32;
-        let (vk, hm) = ((hk & 0xff) as u16, (hk >> 8) & 0xff);
-        if vk == 0 {
+        let spec = HOTKEY_SPEC.with(|s| s.borrow().clone());
+        if spec.is_empty() {
             bail!("Click the hotkey box and press the key combination you want.");
         }
-        cfg.hotkey = hotkey::format(hm & 2 != 0, hm & 4 != 0, hm & 1 != 0, false, vk);
+        hotkey::parse(&spec)?;
+        cfg.hotkey = spec;
 
         cfg.clip_seconds = num(&text(ui.secs), "Clip length", 5, 600)?;
         let folder = text(ui.folder);
@@ -331,13 +446,16 @@ unsafe fn save(ui: &Ui, parent: HWND) {
     }
 }
 
+// The app's main thread is COM-multithreaded, where the shell folder dialog can hang, so it runs on its own STA thread.
 unsafe fn browse(ui: &Ui) {
-    unsafe {
+    let owner = ui.win.0 as isize;
+    let _ = std::thread::Builder::new().name("folder-picker".into()).spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let pick = || -> windows::core::Result<String> {
             let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
             dlg.SetOptions(dlg.GetOptions()? | FOS_PICKFOLDERS)?;
             dlg.SetTitle(w!("Choose where clips are saved"))?;
-            dlg.Show(Some(ui.win))?;
+            dlg.Show(Some(HWND(owner as _)))?;
             let item = dlg.GetResult()?;
             let p = item.GetDisplayName(SIGDN_FILESYSPATH)?;
             let s = p.to_string().unwrap_or_default();
@@ -346,11 +464,14 @@ unsafe fn browse(ui: &Ui) {
         };
         if let Ok(p) = pick() {
             if !p.is_empty() {
-                let w = wide(&p);
-                let _ = SetWindowTextW(ui.folder, PCWSTR(w.as_ptr()));
+                let boxed = Box::into_raw(Box::new(p));
+                if PostMessageW(Some(HWND(owner as _)), WM_PICKED, WPARAM(0), LPARAM(boxed as isize)).is_err() {
+                    drop(Box::from_raw(boxed));
+                }
             }
         }
-    }
+        CoUninitialize();
+    });
 }
 
 fn autostart_enabled() -> bool {
@@ -400,6 +521,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         ID_BROWSE => browse(&ui),
                         _ => {}
                     }
+                }
+                LRESULT(0)
+            }
+            WM_PICKED => {
+                let p = *Box::from_raw(lparam.0 as *mut String);
+                if let Some(ui) = UI.with(|u| *u.borrow()) {
+                    let w = wide(&p);
+                    let _ = SetWindowTextW(ui.folder, PCWSTR(w.as_ptr()));
                 }
                 LRESULT(0)
             }
