@@ -11,8 +11,9 @@ already-encoded video and audio. Pressing the hotkey writes the last N seconds t
 ## Settings window
 Tray icon > **Settings...** opens a small native window (created on demand, nothing running when closed):
 hotkey (click the box and press the combo), clip length, save folder (Browse...), max folder size,
-apps to record, fullscreen/borderless and whole-desktop fallbacks, frame rate, quality, resolution cap,
-codec, audio sources/volumes/quality, and start-with-Windows. Save applies instantly (capture restarts).
+apps to record, fullscreen/borderless and whole-desktop fallbacks (with a choice of which monitor the
+desktop fallback records), frame rate, quality, resolution cap, codec, show/hide mouse cursor,
+audio sources/volumes/quality, and start-with-Windows. Save applies instantly (capture restarts).
 
 ## Run
 ```
@@ -47,3 +48,4 @@ Default hotkey `Ctrl+Alt+F9`. Config is created at `%APPDATA%\ClipBuffer\config.
 
 ## Known limitations
 Exclusive-fullscreen games may not be capturable (use borderless); per-app audio isolation and HEVC are untested.
+Windows 10 draws a yellow border around windows captured with Windows.Graphics.Capture; the "no border" request only works on Windows 11.
