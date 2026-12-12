@@ -34,7 +34,7 @@ const BACKENDS: [(&str, &str, &str); 2] = [
     ),
     (
         "wgc",
-        "Window only (Windows Graphics Capture)",
+        "Window only (Graphics Capture)",
         "Records only the app's own window: popups, notifications and windows covering it never appear in clips.\r\nWindows 10 draws a yellow border around the captured window while recording; it can't be turned off.",
     ),
 ];
@@ -363,7 +363,7 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
                 b.group("Capture method", 326, 184);
                 b.label("Method", lx, 348, 170);
                 let bsel = BACKENDS.iter().position(|(v, _, _)| v.eq_ignore_ascii_case(&cfg.capture_backend)).unwrap_or(0);
-                let backend = b.combo(&BACKENDS.map(|(_, n, _)| n.to_string()), bsel, cx, 348, 260);
+                let backend = b.combo(&BACKENDS.map(|(_, n, _)| n.to_string()), bsel, cx, 348, 264);
                 let backend_desc = b.add(w!("STATIC"), BACKENDS[bsel].2, 0, 0, lx, 378, 440, 124, 0);
 
                 b.group("Video", 516, 184);
