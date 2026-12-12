@@ -1,12 +1,28 @@
 # ClipBuffer
 
-Lightweight instant-replay clipper for Windows 10/11. It continuously records a target window
+**Windows only** (Windows 10 / 11, 64-bit). Lightweight instant-replay clipper. It continuously records a target window
 (default `Dolphin.exe`, or the foreground fullscreen/borderless game) into a RAM ring buffer of
 already-encoded video and audio. Pressing the hotkey writes the last N seconds to an MP4 with no re-encode.
+
+**Requirements:** a GPU with a hardware H.264 (or HEVC) encoder (AMD, NVIDIA or Intel; developed and tested on AMD only).
+There is no software-encoder fallback.
 
 - Capture: Windows.Graphics.Capture, GPU colour conversion, hardware H.264 (AMD AMF / any MFT).
 - Audio: system output (WASAPI loopback) and microphone, mixed into one AAC track.
 - UI: tray icon only. Right-click: Settings, Save, Open folder, Open settings file, Reload, Quit. Double-click saves.
+
+## Install (download)
+1. Download the latest `ClipBuffer-*-windows-x64.zip` from the **Releases** page and unzip it.
+2. Right-click `install.ps1` > **Run with PowerShell** (or run `powershell -ExecutionPolicy Bypass -File install.ps1`).
+   Windows SmartScreen may warn about an unsigned app; choose "More info" > "Run anyway".
+3. ClipBuffer starts in the tray. Open **Settings...** from the tray icon, set your save folder and hotkey.
+
+## Build from source
+Requires [Rust](https://rustup.rs) and the Visual Studio C++ Build Tools (the "Desktop development with C++" workload).
+```
+cargo build --release
+powershell -ExecutionPolicy Bypass -File assets\install.ps1
+```
 
 ## Settings window
 Tray icon > **Settings...** opens a small native window (created on demand, nothing running when closed):
@@ -16,10 +32,6 @@ desktop fallback records), frame rate, quality, resolution cap, codec, show/hide
 audio sources/volumes/quality, and start-with-Windows. Save applies instantly (capture restarts).
 
 ## Run
-```
-cargo build --release
-powershell -ExecutionPolicy Bypass -File assets\install.ps1
-```
 `install.ps1` copies the exe to `%LOCALAPPDATA%\Programs\ClipBuffer`, creates Start Menu and Desktop shortcuts and starts it.
 Right-click a shortcut > Pin to taskbar (Windows 10 doesn't allow scripts to pin). Launching it again while it's
 running opens Settings. The tray/app icon comes from `assets\avatar.png` (regenerate `clipbuffer.ico` with `assets\make-icon.ps1`).

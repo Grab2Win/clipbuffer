@@ -1,13 +1,16 @@
 # Copies ClipBuffer to %LOCALAPPDATA%\Programs\ClipBuffer, creates Start Menu + Desktop shortcuts
-# and tries to pin it to the taskbar. Run from the project folder after `cargo build --release`.
+# and tries to pin it to the taskbar. Works from the release zip (exe next to this script) or from
+# the project folder after `cargo build --release`.
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+$source = Join-Path $PSScriptRoot 'clipbuffer.exe'
+if (-not (Test-Path $source)) { $source = Join-Path (Split-Path $PSScriptRoot -Parent) 'target\release\clipbuffer.exe' }
+if (-not (Test-Path $source)) { throw 'clipbuffer.exe not found next to this script or in target\release.' }
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\ClipBuffer'
 New-Item -ItemType Directory $dest -Force | Out-Null
 
 Get-Process clipbuffer -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
 Start-Sleep -Milliseconds 500
-Copy-Item (Join-Path $root 'target\release\clipbuffer.exe') $dest -Force
+Copy-Item $source $dest -Force
 $exe = Join-Path $dest 'clipbuffer.exe'
 
 $shell = New-Object -ComObject WScript.Shell
