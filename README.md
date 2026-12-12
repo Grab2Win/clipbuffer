@@ -67,3 +67,15 @@ With `capture_backend = "wgc"`, Windows 10 draws a yellow border around the capt
 ## Technical documentation
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the capture, encoding, audio and saving pipeline works and why it is designed this way.
+
+## Checking performance
+
+`tools\perfcheck.ps1` measures frame-time stutter (via PresentMon) plus CPU and GPU load while you play, so you can compare sessions with ClipBuffer off and on, or with each capture method:
+
+```powershell
+.\tools\perfcheck.ps1 -Process "Game.exe" -Label clipbuffer-off -Seconds 600
+.\tools\perfcheck.ps1 -Process "Game.exe" -Label clipbuffer-duplication -Seconds 600
+.\tools\perfcheck.ps1 -Compare
+```r
+
+It downloads PresentMon once to `%LOCALAPPDATA%\ClipBuffer\perf`. Compare P99/worst frame time and the spike counts between runs; `Cb3dGpuAvgPct` is ClipBuffer's share of the 3D engine the game also uses, while `CbEncoderPct` is the separate hardware encoder block.
