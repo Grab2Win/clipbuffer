@@ -102,6 +102,10 @@ pub fn run() -> Result<()> {
         let mutex = CreateMutexW(None, true, w!("Local\\ClipBufferSingleInstance"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let _ = CloseHandle(mutex);
+            // Launching again (e.g. from a shortcut) opens Settings in the running instance.
+            if let Ok(existing) = FindWindowW(w!("ClipBufferWnd"), PCWSTR::null()) {
+                let _ = PostMessageW(Some(existing), WM_COMMAND, WPARAM(ID_SETTINGS), LPARAM(0));
+            }
             return Ok(());
         }
 
@@ -483,11 +487,19 @@ fn copy_wide(dst: &mut [u16], s: &str) {
     dst[n] = 0;
 }
 
+/// The icon embedded in the exe (resource id 1), falling back to the stock icon.
+pub fn app_icon() -> HICON {
+    unsafe {
+        let hinst = GetModuleHandleW(None).unwrap_or_default();
+        LoadIconW(Some(hinst.into()), PCWSTR(1 as *const u16)).or_else(|_| LoadIconW(None, IDI_APPLICATION)).unwrap_or_default()
+    }
+}
+
 fn add_tray(hwnd: HWND) {
     unsafe {
         let mut nid = tray_data(hwnd);
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-        nid.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
+        nid.hIcon = app_icon();
         copy_wide(&mut nid.szTip, "ClipBuffer - double-click to save a clip");
         let _ = Shell_NotifyIconW(NIM_ADD, &nid);
     }

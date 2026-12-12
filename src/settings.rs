@@ -153,6 +153,7 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
             hInstance: hinst.into(),
             lpszClassName: class,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: app::app_icon(),
             hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as usize as _),
             ..Default::default()
         };

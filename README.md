@@ -17,8 +17,11 @@ codec, audio sources/volumes/quality, and start-with-Windows. Save applies insta
 ## Run
 ```
 cargo build --release
-target\release\clipbuffer.exe
+powershell -ExecutionPolicy Bypass -File assets\install.ps1
 ```
+`install.ps1` copies the exe to `%LOCALAPPDATA%\Programs\ClipBuffer`, creates Start Menu and Desktop shortcuts and starts it.
+Right-click a shortcut > Pin to taskbar (Windows 10 doesn't allow scripts to pin). Launching it again while it's
+running opens Settings. The tray/app icon comes from `assets\avatar.png` (regenerate `clipbuffer.ico` with `assets\make-icon.ps1`).
 Default hotkey `Ctrl+Alt+F9`. Config is created at `%APPDATA%\ClipBuffer\config.toml`
 (use "Reload" in the tray menu after editing); log at `%APPDATA%\ClipBuffer\log.txt`.
 
