@@ -28,8 +28,17 @@ const HOTKEY_ID: i32 = 1;
 const ID_SAVE: usize = 1001;
 const ID_FOLDER: usize = 1002;
 const ID_CONFIG: usize = 1003;
-const ID_RELOAD: usize = 1004;
+pub const ID_RELOAD: usize = 1004;
 const ID_QUIT: usize = 1005;
+const ID_SETTINGS: usize = 1006;
+
+pub fn main_window() -> HWND {
+    APP.with(|a| a.borrow().as_ref().map(|x| x.hwnd).unwrap_or_default())
+}
+
+pub fn current_config() -> Option<Config> {
+    APP.with(|a| a.borrow().as_ref().map(|x| x.cfg.clone()))
+}
 
 struct App {
     cfg: Config,
@@ -46,8 +55,10 @@ struct App {
 
 #[derive(Clone)]
 struct Target {
+    /// HWND for a window, HMONITOR when `monitor` is set.
     hwnd: isize,
     exe: String,
+    monitor: bool,
 }
 
 thread_local! {
@@ -121,6 +132,9 @@ pub fn run() -> Result<()> {
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if crate::settings::is_dialog_message(&msg) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -158,6 +172,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     ID_SAVE => save_clip(hwnd),
                     ID_FOLDER => open_path(&APP.with(|a| a.borrow().as_ref().map(|x| x.cfg.output_dir.clone()).unwrap_or_default())),
                     ID_CONFIG => open_path(&config::config_path()),
+                    ID_SETTINGS => crate::settings::open(hwnd),
                     ID_RELOAD => reload(hwnd),
                     ID_QUIT => {
                         let _ = DestroyWindow(hwnd);
@@ -202,28 +217,34 @@ fn reload(hwnd: HWND) {
             let _ = unsafe { UnregisterHotKey(Some(hwnd), HOTKEY_ID) };
             if let Err(e) = register_hotkey(hwnd, &cfg.hotkey) {
                 log(&format!("hotkey registration failed: {e:#}"));
+                notify(hwnd, "ClipBuffer", &format!("Hotkey '{}' is unavailable (in use by another app?). Pick another in Settings.", cfg.hotkey));
+                return reload_apply(cfg);
             }
-            APP.with(|a| {
-                if let Some(app) = a.borrow_mut().as_mut() {
-                    app.ring.lock().unwrap().set_seconds(cfg.clip_seconds + 2);
-                    // Encoder settings only apply to new sessions.
-                    app.session = None;
-                    app.audio = None;
-                    app.target = None;
-                    app.ring.lock().unwrap().clear();
-                    app.cfg = cfg;
-                }
-            });
-            notify(hwnd, "ClipBuffer", "Settings reloaded");
+            reload_apply(cfg);
+            notify(hwnd, "ClipBuffer", "Settings applied");
         }
         Err(e) => notify(hwnd, "Config error", &format!("{e:#}")),
     }
 }
 
+fn reload_apply(cfg: Config) {
+    APP.with(|a| {
+        if let Some(app) = a.borrow_mut().as_mut() {
+            app.ring.lock().unwrap().set_seconds(cfg.clip_seconds + 2);
+            // Encoder settings only apply to new sessions.
+            app.session = None;
+            app.audio = None;
+            app.target = None;
+            app.ring.lock().unwrap().clear();
+            app.cfg = cfg;
+        }
+    });
+}
+
 fn poll(app: &mut App) {
     if let Some(s) = &app.session {
         let gone = s.closed.load(std::sync::atomic::Ordering::SeqCst)
-            || app.target.as_ref().is_some_and(|t| !unsafe { IsWindow(Some(HWND(t.hwnd as _))) }.as_bool());
+            || app.target.as_ref().is_some_and(|t| !t.monitor && !unsafe { IsWindow(Some(HWND(t.hwnd as _))) }.as_bool());
         if gone {
             // Keep the buffered footage so the last seconds of a closed game can still be clipped.
             app.last_type = s.video_type();
@@ -235,16 +256,20 @@ fn poll(app: &mut App) {
     }
     let wanted = find_target(&app.cfg, app.hwnd);
     let Some(w) = wanted else { return };
-    if app.session.is_some() && app.target.as_ref().is_some_and(|t| t.hwnd == w.hwnd) {
+    if w.monitor && app.session.is_some() {
+        // Desktop is only a last resort; never replace a live window session with it.
         return;
     }
-    let hwnd = HWND(w.hwnd as _);
-    let mon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY) };
+    if app.session.is_some() && app.target.as_ref().is_some_and(|t| t.hwnd == w.hwnd && t.monitor == w.monitor) {
+        return;
+    }
+    let mon = if w.monitor { HMONITOR(w.hwnd as _) } else { unsafe { MonitorFromWindow(HWND(w.hwnd as _), MONITOR_DEFAULTTOPRIMARY) } };
     let canvas = canvas_for_monitor(mon, app.cfg.max_height);
     app.session = None;
     app.audio = None;
     app.ring.lock().unwrap().clear();
-    match Session::start(&app.gpu, Source::Window(w.hwnd), canvas, &app.cfg, app.ring.clone()) {
+    let source = if w.monitor { Source::Monitor(w.hwnd) } else { Source::Window(w.hwnd) };
+    match Session::start(&app.gpu, source, canvas, &app.cfg, app.ring.clone()) {
         Ok(s) => {
             log(&format!("capturing {} ({}x{}) with {}", w.exe, s.size.0, s.size.1, s.encoder.encoder_name));
             app.label = w.exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
@@ -320,12 +345,22 @@ fn find_target(cfg: &Config, own: HWND) -> Option<Target> {
     }
     for name in &cfg.target.processes {
         if let Some(c) = cands.iter().filter(|c| c.exe.eq_ignore_ascii_case(name)).max_by_key(|c| c.area) {
-            return Some(Target { hwnd: c.hwnd.0 as isize, exe: c.exe.clone() });
+            return Some(Target { hwnd: c.hwnd.0 as isize, exe: c.exe.clone(), monitor: false });
         }
     }
-    if !cfg.target.fallback_foreground {
-        return None;
+    if cfg.target.fallback_foreground {
+        if let Some(t) = foreground_fullscreen(&cands, own) {
+            return Some(t);
+        }
     }
+    if cfg.target.desktop_fallback {
+        let mon = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+        return Some(Target { hwnd: mon.0 as isize, exe: "desktop".into(), monitor: true });
+    }
+    None
+}
+
+fn foreground_fullscreen(cands: &[Cand], own: HWND) -> Option<Target> {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.0.is_null() || fg == own {
@@ -347,7 +382,7 @@ fn find_target(cfg: &Config, own: HWND) -> Option<Target> {
         }
         let m = mi.rcMonitor;
         if wr.left <= m.left && wr.top <= m.top && wr.right >= m.right && wr.bottom >= m.bottom {
-            Some(Target { hwnd: fg.0 as isize, exe: c.exe.clone() })
+            Some(Target { hwnd: fg.0 as isize, exe: c.exe.clone(), monitor: false })
         } else {
             None
         }
@@ -433,26 +468,7 @@ fn open_path(p: &std::path::Path) {
 }
 
 fn register_hotkey(hwnd: HWND, spec: &str) -> Result<()> {
-    let mut mods = MOD_NOREPEAT;
-    let mut key = None;
-    for part in spec.split('+').map(|s| s.trim().to_ascii_lowercase()) {
-        match part.as_str() {
-            "ctrl" | "control" => mods |= MOD_CONTROL,
-            "alt" => mods |= MOD_ALT,
-            "shift" => mods |= MOD_SHIFT,
-            "win" | "super" => mods |= MOD_WIN,
-            k if k.len() > 1 && k.starts_with('f') && k[1..].parse::<u16>().is_ok() => {
-                let n: u16 = k[1..].parse()?;
-                if !(1..=24).contains(&n) {
-                    bail!("bad function key {k}");
-                }
-                key = Some(VK_F1.0 + n - 1);
-            }
-            k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => key = Some(k.to_ascii_uppercase().as_bytes()[0] as u16),
-            other => bail!("unknown hotkey part '{other}'"),
-        }
-    }
-    let key = key.context("hotkey has no key")?;
+    let (mods, key) = crate::hotkey::parse(spec)?;
     unsafe { RegisterHotKey(Some(hwnd), HOTKEY_ID, mods, key as u32) }.context("RegisterHotKey (already in use?)")
 }
 
@@ -497,6 +513,7 @@ fn notify(hwnd: HWND, title: &str, text: &str) {
 fn show_menu(hwnd: HWND) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
+        let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("Settings..."));
         let _ = AppendMenuW(menu, MF_STRING, ID_SAVE, w!("Save clip now"));
         let _ = AppendMenuW(menu, MF_STRING, ID_FOLDER, w!("Open clips folder"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());

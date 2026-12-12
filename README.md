@@ -6,7 +6,13 @@ already-encoded video and audio. Pressing the hotkey writes the last N seconds t
 
 - Capture: Windows.Graphics.Capture, GPU colour conversion, hardware H.264 (AMD AMF / any MFT).
 - Audio: system output (WASAPI loopback) and microphone, mixed into one AAC track.
-- UI: tray icon only. Right-click: Save, Open folder, Open settings, Reload, Quit. Double-click saves.
+- UI: tray icon only. Right-click: Settings, Save, Open folder, Open settings file, Reload, Quit. Double-click saves.
+
+## Settings window
+Tray icon > **Settings...** opens a small native window (created on demand, nothing running when closed):
+hotkey (click the box and press the combo), clip length, save folder (Browse...), max folder size,
+apps to record, fullscreen/borderless and whole-desktop fallbacks, frame rate, quality, resolution cap,
+codec, audio sources/volumes/quality, and start-with-Windows. Save applies instantly (capture restarts).
 
 ## Run
 ```
@@ -27,6 +33,7 @@ Default hotkey `Ctrl+Alt+F9`. Config is created at `%APPDATA%\ClipBuffer\config.
 | max_folder_gb | | oldest clips deleted beyond this |
 | target.processes | ["Dolphin.exe"] | apps to record |
 | target.fallback_foreground | true | otherwise record the foreground fullscreen/borderless app |
+| target.desktop_fallback | false | record the whole primary monitor when nothing else matches (never replaces a live window capture) |
 | audio.system / microphone | true | sources |
 | audio.system_gain / microphone_gain | 1.0 | volume multipliers |
 | audio.bitrate_kbps | 192 | AAC bitrate |

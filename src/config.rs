@@ -32,6 +32,8 @@ pub struct Target {
     pub processes: Vec<String>,
     /// If no listed process is running, record the foreground fullscreen/game window.
     pub fallback_foreground: bool,
+    /// If nothing else matches, record the whole primary monitor (the desktop).
+    pub desktop_fallback: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,7 +68,7 @@ impl Default for Config {
 
 impl Default for Target {
     fn default() -> Self {
-        Self { processes: vec!["Dolphin.exe".into()], fallback_foreground: true }
+        Self { processes: vec!["Dolphin.exe".into()], fallback_foreground: true, desktop_fallback: false }
     }
 }
 
@@ -86,6 +88,12 @@ pub fn config_path() -> PathBuf {
 }
 
 impl Config {
+    pub fn save(&self) -> Result<()> {
+        let path = config_path();
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(&path, toml::to_string_pretty(self)?).with_context(|| format!("writing {}", path.display()))
+    }
+
     /// Loads the config, writing a commented default file on first run.
     pub fn load() -> Result<Self> {
         let path = config_path();

@@ -5,8 +5,10 @@ mod audio;
 mod capture;
 mod config;
 mod encoder;
+mod hotkey;
 mod mux;
 mod ring;
+mod settings;
 
 use anyhow::{Context, Result};
 use std::sync::{Arc, Mutex};
