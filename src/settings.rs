@@ -40,6 +40,7 @@ struct Ui {
     desktop: HWND,
     monitor: HWND,
     cursor: HWND,
+    notify: HWND,
     fps: HWND,
     mbps: HWND,
     height: HWND,
@@ -295,7 +296,7 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
         });
 
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let (cw, ch) = (480, 722);
+        let (cw, ch) = (480, 746);
         let mut r = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let _ = AdjustWindowRect(&mut r, style, false);
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
@@ -370,12 +371,13 @@ unsafe fn create(parent: HWND, cfg: &Config) -> Result<()> {
                 let abr = b.combo(&ABR.map(|a| a.to_string()), nearest(&ABR, cfg.audio.bitrate_kbps as i64), cx, 602, 100);
 
                 let autostart = b.check("Start ClipBuffer when I sign in to Windows", autostart_enabled(), lx, 650, 440);
+                let notify = b.check("Show a notification when a clip is saved", cfg.notify_on_save, lx, 674, 440);
 
-                b.add(w!("BUTTON"), "Save", WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 0, 292, 682, 85, 28, IDOK);
-                b.add(w!("BUTTON"), "Cancel", WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 0, 385, 682, 85, 28, IDCANCEL);
+                b.add(w!("BUTTON"), "Save", WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 0, 292, 706, 85, 28, IDOK);
+                b.add(w!("BUTTON"), "Cancel", WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 0, 385, 706, 85, 28, IDCANCEL);
 
         UI.with(|u| {
-                    *u.borrow_mut() = Some(Ui { win, hotkey: hk, secs, folder, max_gb, apps, fg, desktop, monitor, cursor, fps, mbps, height, codec, sys, sys_vol, mic, mic_vol, abr, autostart });
+                    *u.borrow_mut() = Some(Ui { win, hotkey: hk, secs, folder, max_gb, apps, fg, desktop, monitor, cursor, notify, fps, mbps, height, codec, sys, sys_vol, mic, mic_vol, abr, autostart });
         });
         let _ = ShowWindow(win, SW_SHOW);
         let _ = SetForegroundWindow(win);
@@ -433,6 +435,7 @@ unsafe fn collect(ui: &Ui) -> Result<Config> {
             cfg.target.monitor = m;
         }
         cfg.capture_cursor = checked(ui.cursor);
+        cfg.notify_on_save = checked(ui.notify);
         if cfg.target.processes.is_empty() && !cfg.target.fallback_foreground && !cfg.target.desktop_fallback {
             bail!("Nothing is selected to record. Add an app, or tick one of the options.");
         }

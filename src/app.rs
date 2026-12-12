@@ -191,7 +191,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     Ok(p) => {
                         log(&format!("saved {p}"));
                         let name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        notify(hwnd, "Clip saved", &name);
+                        if current_config().is_none_or(|c| c.notify_on_save) {
+                            notify(hwnd, "Clip saved", &name);
+                        }
                     }
                     Err(e) => {
                         log(&format!("save failed: {e}"));
@@ -580,7 +582,7 @@ fn notify(hwnd: HWND, title: &str, text: &str) {
         nid.uFlags = NIF_INFO;
         copy_wide(&mut nid.szInfoTitle, title);
         copy_wide(&mut nid.szInfo, text);
-        nid.dwInfoFlags = NIIF_INFO;
+        nid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 }

@@ -17,6 +17,8 @@ pub struct Config {
     pub max_height: u32,
     /// Draw the mouse cursor in clips.
     pub capture_cursor: bool,
+    /// Show a (silent) "Clip saved" notification after each clip. Errors are always shown.
+    pub notify_on_save: bool,
     /// Hotkey: modifiers like "ctrl+alt" plus a key like "F9".
     pub hotkey: String,
     /// What to record.
@@ -64,6 +66,7 @@ impl Default for Config {
             bitrate_kbps: 20_000,
             max_height: 0,
             capture_cursor: false,
+            notify_on_save: true,
             hotkey: "ctrl+shift+C".into(),
             target: Target::default(),
             audio: Audio::default(),

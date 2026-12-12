@@ -46,6 +46,7 @@ Default hotkey `Ctrl+Shift+C`. Config is created at `%APPDATA%\ClipBuffer\config
 | codec / fps / bitrate_kbps | h264 / 60 / 20000 | video encode |
 | max_height | 0 | cap output height (0 = native) |
 | capture_cursor | false | draw the mouse cursor in clips |
+| notify_on_save | true | show a silent "Clip saved" notification (errors are always shown) |
 | hotkey | ctrl+shift+C | save hotkey |
 | max_folder_gb | | oldest clips deleted beyond this |
 | target.processes | ["Dolphin.exe"] | apps to record |
