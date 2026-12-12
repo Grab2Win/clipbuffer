@@ -15,6 +15,8 @@ pub struct Config {
     pub bitrate_kbps: u32,
     /// Max capture height; larger sources are downscaled on the GPU (0 = native).
     pub max_height: u32,
+    /// Draw the mouse cursor in clips.
+    pub capture_cursor: bool,
     /// Hotkey: modifiers like "ctrl+alt" plus a key like "F9".
     pub hotkey: String,
     /// What to record.
@@ -34,6 +36,9 @@ pub struct Target {
     pub fallback_foreground: bool,
     /// If nothing else matches, record the whole primary monitor (the desktop).
     pub desktop_fallback: bool,
+    /// Which monitor the desktop fallback records: "primary", "foreground" (monitor of the
+    /// app in front when recording starts) or a device name such as "\\.\DISPLAY2".
+    pub monitor: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +63,7 @@ impl Default for Config {
             fps: 60,
             bitrate_kbps: 20_000,
             max_height: 0,
+            capture_cursor: true,
             hotkey: "ctrl+alt+F9".into(),
             target: Target::default(),
             audio: Audio::default(),
@@ -68,7 +74,7 @@ impl Default for Config {
 
 impl Default for Target {
     fn default() -> Self {
-        Self { processes: vec!["Dolphin.exe".into()], fallback_foreground: true, desktop_fallback: false }
+        Self { processes: vec!["Dolphin.exe".into()], fallback_foreground: true, desktop_fallback: false, monitor: "primary".into() }
     }
 }
 

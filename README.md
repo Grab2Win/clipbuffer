@@ -32,11 +32,13 @@ Default hotkey `Ctrl+Alt+F9`. Config is created at `%APPDATA%\ClipBuffer\config.
 | output_dir | Videos\Clips | where clips go |
 | codec / fps / bitrate_kbps | h264 / 60 / 20000 | video encode |
 | max_height | 0 | cap output height (0 = native) |
+| capture_cursor | true | draw the mouse cursor in clips |
 | hotkey | ctrl+alt+F9 | save hotkey |
 | max_folder_gb | | oldest clips deleted beyond this |
 | target.processes | ["Dolphin.exe"] | apps to record |
 | target.fallback_foreground | true | otherwise record the foreground fullscreen/borderless app |
-| target.desktop_fallback | false | record the whole primary monitor when nothing else matches (never replaces a live window capture) |
+| target.desktop_fallback | false | record a whole monitor when nothing else matches (never replaces a live window capture) |
+| target.monitor | "primary" | monitor for the desktop fallback: `primary`, `foreground` (monitor of the app in front), or a device name like `\\.\DISPLAY2` |
 | audio.system / microphone | true | sources |
 | audio.system_gain / microphone_gain | 1.0 | volume multipliers |
 | audio.bitrate_kbps | 192 | AAC bitrate |

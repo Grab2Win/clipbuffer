@@ -155,7 +155,7 @@ impl Session {
             }))?;
 
             let capture = pool.CreateCaptureSession(&item)?;
-            let _ = capture.SetIsCursorCaptureEnabled(true);
+            let _ = capture.SetIsCursorCaptureEnabled(cfg.capture_cursor);
             let _ = capture.SetIsBorderRequired(false);
             capture.StartCapture().context("StartCapture")?;
             Ok(Self { _item: item, capture, pool, token, stop, heartbeat: Some(heartbeat), closed, frames, encoder, size: (dw, dh) })

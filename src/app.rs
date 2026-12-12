@@ -358,10 +358,73 @@ fn find_target(cfg: &Config, own: HWND) -> Option<Target> {
         }
     }
     if cfg.target.desktop_fallback {
-        let mon = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+        let mon = pick_monitor(&cfg.target.monitor);
         return Some(Target { hwnd: mon.0 as isize, exe: "desktop".into(), monitor: true });
     }
     None
+}
+
+fn primary_monitor() -> HMONITOR {
+    unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) }
+}
+
+/// Connected monitors as (device name like `\\.\DISPLAY2`, "Display 2 (2560x1440)" label, is primary).
+pub fn monitors() -> Vec<(String, String, bool)> {
+    unsafe extern "system" fn cb(mon: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
+        unsafe {
+            let v = &mut *(lparam.0 as *mut Vec<(String, String, bool)>);
+            let mut mi = MONITORINFOEXW::default();
+            mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+            if GetMonitorInfoW(mon, &mut mi as *mut _ as *mut MONITORINFO).as_bool() {
+                let len = mi.szDevice.iter().position(|&c| c == 0).unwrap_or(mi.szDevice.len());
+                let dev = String::from_utf16_lossy(&mi.szDevice[..len]);
+                let r = mi.monitorInfo.rcMonitor;
+                let num = dev.trim_start_matches(r"\\.\DISPLAY");
+                let label = format!("Display {num} ({}x{})", r.right - r.left, r.bottom - r.top);
+                v.push((dev, label, mi.monitorInfo.dwFlags & 1 != 0));
+            }
+            true.into()
+        }
+    }
+    let mut v = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut v as *mut _ as isize));
+    }
+    v.sort();
+    v
+}
+
+fn pick_monitor(setting: &str) -> HMONITOR {
+    if setting.eq_ignore_ascii_case("foreground") {
+        let fg = unsafe { GetForegroundWindow() };
+        if !fg.0.is_null() {
+            return unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) };
+        }
+    } else if !setting.eq_ignore_ascii_case("primary") {
+        struct Find(String, HMONITOR);
+        unsafe extern "system" fn cb(mon: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
+            unsafe {
+                let f = &mut *(lparam.0 as *mut Find);
+                let mut mi = MONITORINFOEXW::default();
+                mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+                if GetMonitorInfoW(mon, &mut mi as *mut _ as *mut MONITORINFO).as_bool() {
+                    let len = mi.szDevice.iter().position(|&c| c == 0).unwrap_or(mi.szDevice.len());
+                    if String::from_utf16_lossy(&mi.szDevice[..len]).eq_ignore_ascii_case(&f.0) {
+                        f.1 = mon;
+                    }
+                }
+                true.into()
+            }
+        }
+        let mut f = Find(setting.to_string(), HMONITOR::default());
+        unsafe {
+            let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut f as *mut _ as isize));
+        }
+        if !f.1.0.is_null() {
+            return f.1;
+        }
+    }
+    primary_monitor()
 }
 
 fn foreground_fullscreen(cands: &[Cand], own: HWND) -> Option<Target> {
