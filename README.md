@@ -70,7 +70,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the capture, encoding, 
 
 ## Checking performance
 
-`tools\perfcheck.ps1` measures frame-time stutter (via PresentMon) plus CPU and GPU load while you play, so you can compare sessions with ClipBuffer off and on, or with each capture method:
+`tools\perfcheck.ps1` measures frame-time stutter (via PresentMon) and records a once-per-second system timeline: CPU use and clock, DPC/interrupt time, busiest processes, memory, disk latency, GPU use, and ping to your router and the internet. Afterwards it lines every hitch up with that timeline and ClipBuffer's log. Use it to compare sessions with ClipBuffer off and on, or with each capture method:
 
 ```powershell
 .\tools\perfcheck.ps1 -Process "Game.exe" -Label clipbuffer-off -Seconds 600
@@ -78,4 +78,4 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the capture, encoding, 
 .\tools\perfcheck.ps1 -Compare
 ```r
 
-It downloads PresentMon once to `%LOCALAPPDATA%\ClipBuffer\perf`. Compare P99/worst frame time and the spike counts between runs; `Cb3dGpuAvgPct` is ClipBuffer's share of the 3D engine the game also uses, while `CbEncoderPct` is the separate hardware encoder block.
+Files go to `%LOCALAPPDATA%\ClipBuffer\perf` (PresentMon is downloaded there once): a summary row per run, the frame-time CSV, the timeline CSV and a `_hitches.txt` report. `Cb3dGpuAvgPct` is ClipBuffer's share of the 3D engine the game also uses, while `CbEncoderPct` is the separate hardware encoder block.
