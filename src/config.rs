@@ -1,0 +1,101 @@
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Seconds of history kept in RAM and saved on hotkey.
+    pub clip_seconds: u32,
+    /// Folder clips are written to.
+    pub output_dir: PathBuf,
+    /// "h264" or "hevc".
+    pub codec: String,
+    pub fps: u32,
+    pub bitrate_kbps: u32,
+    /// Max capture height; larger sources are downscaled on the GPU (0 = native).
+    pub max_height: u32,
+    /// Hotkey: modifiers like "ctrl+alt" plus a key like "F9".
+    pub hotkey: String,
+    /// What to record.
+    pub target: Target,
+    pub audio: Audio,
+    /// Delete the oldest clips when the folder exceeds this size (0 = never).
+    pub max_folder_gb: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Target {
+    /// Executable names to record, in priority order (e.g. "Dolphin.exe").
+    /// The first one that has a visible window is captured automatically.
+    pub processes: Vec<String>,
+    /// If no listed process is running, record the foreground fullscreen/game window.
+    pub fallback_foreground: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Audio {
+    /// Capture everything playing through the default output device.
+    pub system: bool,
+    /// Capture the default microphone.
+    pub microphone: bool,
+    pub system_gain: f32,
+    pub microphone_gain: f32,
+    /// Snapped to the nearest AAC-supported value (96/128/160/192).
+    pub bitrate_kbps: u32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            clip_seconds: 30,
+            output_dir: videos_dir().join("Clips"),
+            codec: "h264".into(),
+            fps: 60,
+            bitrate_kbps: 20_000,
+            max_height: 0,
+            hotkey: "ctrl+alt+F9".into(),
+            target: Target::default(),
+            audio: Audio::default(),
+            max_folder_gb: 0,
+        }
+    }
+}
+
+impl Default for Target {
+    fn default() -> Self {
+        Self { processes: vec!["Dolphin.exe".into()], fallback_foreground: true }
+    }
+}
+
+impl Default for Audio {
+    fn default() -> Self {
+        Self { system: true, microphone: true, system_gain: 1.0, microphone_gain: 1.0, bitrate_kbps: 192 }
+    }
+}
+
+fn videos_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Videos")
+}
+
+pub fn config_path() -> PathBuf {
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+    base.join("ClipBuffer").join("config.toml")
+}
+
+impl Config {
+    /// Loads the config, writing a commented default file on first run.
+    pub fn load() -> Result<Self> {
+        let path = config_path();
+        if !path.exists() {
+            let cfg = Config::default();
+            std::fs::create_dir_all(path.parent().unwrap())?;
+            std::fs::write(&path, toml::to_string_pretty(&cfg)?)?;
+            return Ok(cfg);
+        }
+        let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    }
+}
