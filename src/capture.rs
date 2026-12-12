@@ -28,7 +28,10 @@ struct State {
     enc: Arc<Encoder>,
     src: (u32, u32),
     last_pts: i64,
-    min_gap: i64,
+    /// Output frame interval (100 ns) and the time the next frame is due. Capture delivers one frame
+    /// per monitor refresh (e.g. 165 Hz), so frames are picked on a fixed schedule at the target fps.
+    frame_dur: i64,
+    next_due: i64,
     pool_size: windows::Graphics::SizeInt32,
     last_tex: Option<ID3D11Texture2D>,
 }
@@ -88,7 +91,8 @@ impl Session {
                 enc: encoder.clone(),
                 src: (sw, sh),
                 last_pts: i64::MIN / 2,
-                min_gap: 10_000_000 * 9 / (10 * cfg.fps as i64),
+                frame_dur: 10_000_000 / cfg.fps as i64,
+                next_due: i64::MIN / 2,
                 pool_size: size,
                 last_tex: None,
             })));
@@ -109,19 +113,27 @@ impl Session {
                         let _ = pool.Recreate(d3d.get(), DirectXPixelFormat::B8G8R8A8UIntNormalized, 3, content);
                         return Ok(());
                     }
-                    if pts - st.last_pts < st.min_gap {
+                    // Take the first frame within a quarter interval of the deadline.
+                    if pts < st.next_due - st.frame_dur / 4 {
                         return Ok(());
                     }
                     let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
                     let tex: ID3D11Texture2D = access.GetInterface()?;
                     let (w, h) = (content.Width.max(2) as u32, content.Height.max(2) as u32);
                     st.src = (w, h);
-                    if let Ok(nv12) = st.conv.convert(&tex, w, h) {
-                        st.last_tex = Some(nv12.clone());
-                        if st.enc.submit(Frame { tex: SendCom(nv12), pts }) {
-                            st.last_pts = pts;
-                            frames2.fetch_add(1, Ordering::Relaxed);
+                    // Stamp frames on the even schedule rather than the 165 Hz refresh grid (kept within
+                    // a fraction of an interval of the real capture time) so playback cadence is smooth.
+                    let stamp = st.next_due.clamp(pts - st.frame_dur / 2, pts + st.frame_dur / 4).max(st.last_pts + 1);
+                    match st.conv.convert(&tex, w, h) {
+                        Ok(nv12) => {
+                            st.last_tex = Some(nv12.clone());
+                            if st.enc.submit(Frame { tex: SendCom(nv12), pts: stamp }) {
+                                st.last_pts = stamp;
+                                st.next_due = if pts > st.next_due + st.frame_dur { pts + st.frame_dur } else { st.next_due + st.frame_dur };
+                                frames2.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
+                        Err(_) => {}
                     }
                     Ok(())
                 },
@@ -141,6 +153,7 @@ impl Session {
                         if let Some(tex) = st.last_tex.clone() {
                             if st.enc.submit(Frame { tex: SendCom(tex), pts: now }) {
                                 st.last_pts = now;
+                                st.next_due = now + st.frame_dur;
                             }
                         }
                     }
