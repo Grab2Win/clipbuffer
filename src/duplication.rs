@@ -171,8 +171,26 @@ unsafe fn run(
         let mut tick = 0i64;
         let mut shape_buf: Vec<u8> = Vec::new();
         let mut last_try = std::time::Instant::now() - Duration::from_secs(1);
+        let mut last_present = std::time::Instant::now();
+        let mut reopens = 0u32;
+        let mut last_logged = std::time::Instant::now() - Duration::from_secs(60);
 
         while !stop.load(Ordering::SeqCst) {
+            // A duplication can silently stop delivering updates (no error, just timeouts) while the screen
+            // keeps changing. Re-opening is cheap and hands back the current image, so do it whenever nothing
+            // has been presented for a while; on a truly static screen it's harmless.
+            if last_present.elapsed() >= Duration::from_secs(5) {
+                last_present = std::time::Instant::now();
+                if let Ok(d) = open(dev, target_monitor(source)) {
+                    dup = d;
+                    reopens += 1;
+                    if last_logged.elapsed() >= Duration::from_secs(60) {
+                        last_logged = std::time::Instant::now();
+                        crate::app::log(&format!("duplication idle, re-opened ({reopens} total)"));
+                    }
+                }
+            }
+
             if let Source::Window(h) = source {
                 let hwnd = HWND(h as _);
                 if !IsWindow(Some(hwnd)).as_bool() {
@@ -234,6 +252,7 @@ unsafe fn run(
             }
 
                 if info.LastPresentTime != 0 {
+                    last_present = std::time::Instant::now();
                     if let (Some(r), Some(res)) = (crop(source, dup.desk), res.as_ref()) {
                         let (cw, ch) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
                         if base.as_ref().is_none_or(|w| w.w != cw || w.h != ch) {
