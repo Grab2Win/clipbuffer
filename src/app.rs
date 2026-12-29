@@ -248,6 +248,23 @@ fn reload_apply(cfg: Config) {
 }
 
 fn poll(app: &mut App) {
+    // Plugging in a display or a driver reset can remove the GPU device for good; every later capture
+    // attempt then fails until the device is rebuilt.
+    if unsafe { app.gpu.device.GetDeviceRemovedReason() }.is_err() {
+        match create_gpu() {
+            Ok(g) => {
+                app.session = None;
+                app.audio = None;
+                app.target = None;
+                app.gpu = g;
+                log("GPU device was lost; recreated");
+            }
+            Err(e) => {
+                log(&format!("GPU device lost and could not be recreated: {e:#}"));
+                return;
+            }
+        }
+    }
     if let Some(s) = &app.session {
         let gone = s.closed.load(std::sync::atomic::Ordering::SeqCst)
             || app.target.as_ref().is_some_and(|t| !t.monitor && !unsafe { IsWindow(Some(HWND(t.hwnd as _))) }.as_bool());
